@@ -8,7 +8,16 @@ declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<unknown>;
 };
 
-self.skipWaiting();
+// Registration uses `registerType: 'prompt'`: a new version waits until the user taps
+// "Aktualizuj" (PwaUpdatePrompt), which posts SKIP_WAITING. Calling skipWaiting()
+// unconditionally would swap the worker under an open page, delete the old precache
+// and break lazily loaded routes, and the update prompt would never show.
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    void self.skipWaiting();
+  }
+});
+
 clientsClaim();
 
 precacheAndRoute(self.__WB_MANIFEST);

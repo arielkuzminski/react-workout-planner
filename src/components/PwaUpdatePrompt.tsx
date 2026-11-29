@@ -10,6 +10,20 @@ export default function PwaUpdatePrompt() {
       onNeedRefresh() {
         setNeedRefresh(true);
       },
+      onRegisteredSW(_swUrl, registration) {
+        if (!registration) {
+          return;
+        }
+        // An installed PWA can stay open for days; look for a new version whenever
+        // it comes back to the foreground and once an hour.
+        const checkForUpdate = () => {
+          if (document.visibilityState === 'visible' && navigator.onLine) {
+            registration.update().catch(() => {});
+          }
+        };
+        document.addEventListener('visibilitychange', checkForUpdate);
+        window.setInterval(checkForUpdate, 60 * 60 * 1000);
+      },
     });
     setUpdateSW(() => update);
   }, []);

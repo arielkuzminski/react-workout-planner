@@ -28,6 +28,24 @@ try {
 
 initializeAutoBackup();
 
+// A lazily loaded route chunk can be missing right after a deploy (old page, new
+// files on the server). Reload once to pick up the current version instead of
+// showing the error screen; the timestamp guard prevents reload loops.
+window.addEventListener('vite:preloadError', (event) => {
+  const key = 'silka-chunk-reload-at';
+  try {
+    const lastReloadAt = Number(sessionStorage.getItem(key) || 0);
+    if (Date.now() - lastReloadAt < 10_000) {
+      return;
+    }
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 // Ask the browser to keep our data (e.g. Safari evicts site data after 7 days
 // without a visit). Only once there is something worth protecting.
 if (useWorkoutStore.getState().completedSessions.length > 0) {

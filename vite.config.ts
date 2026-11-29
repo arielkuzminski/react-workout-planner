@@ -19,6 +19,15 @@ const gitCommitHash = (() => {
 
 const appVersion = `v${packageJson.version}-${gitCommitHash}`
 
+// Production security headers live in vercel.json; reuse them for `vite preview`
+// so CSP problems show up locally. Not applied to the dev server (HMR needs inline scripts).
+const vercelConfig = JSON.parse(readFileSync(resolve(__dirname, 'vercel.json'), 'utf-8')) as {
+  headers?: Array<{ source: string; headers: Array<{ key: string; value: string }> }>
+}
+const productionHeaders = Object.fromEntries(
+  (vercelConfig.headers?.find((entry) => entry.source === '/(.*)')?.headers ?? []).map(({ key, value }) => [key, value]),
+)
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
@@ -64,5 +73,8 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
-  }
+  },
+  preview: {
+    headers: productionHeaders,
+  },
 })
