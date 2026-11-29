@@ -1,5 +1,6 @@
 import { SessionEntry, SessionSet, WorkoutSession } from '../types';
 import { SessionStats } from './analyticsUtils';
+import { getSessionDate } from './sessionTime';
 
 const pluralPl = (count: number, forms: [string, string, string]): string => {
   const abs = Math.abs(count);
@@ -59,17 +60,18 @@ export const buildSessionShareText = (
   stats: SessionStats,
   planLabel: string,
 ): string => {
-  const dateSource = session.completedAt ?? session.endedAt ?? session.startedAt;
-  const dateStr = new Date(dateSource).toLocaleDateString('pl-PL');
+  const dateStr = getSessionDate(session).toLocaleDateString('pl-PL');
 
   const header = `🏆 ${planLabel} — ${dateStr}`;
 
   const statsLine = [
-    `⏱ ${formatMinutes(stats.durationMinutes)}`,
+    stats.durationMinutes !== null ? `⏱ ${formatMinutes(stats.durationMinutes)}` : null,
     `💪 ${formatVolume(stats.totalVolume)}`,
     `📊 ${formatSets(stats.totalSets)}`,
     `🔁 ${formatExercises(stats.totalExercises)}`,
-  ].join('  •  ');
+  ]
+    .filter((part): part is string => part !== null)
+    .join('  •  ');
 
   const entryBlocks = session.entries
     .map(formatEntry)

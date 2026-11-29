@@ -21,6 +21,7 @@ import {
   getLastCompletedEntry,
   getLastCompletedEntryForPlan,
   getLastCompletedSessionForPlan,
+  applySetPatch,
   getLastTrackedWeight,
   normalizeCompletedEntry,
 } from '../utils/sessionUtils';
@@ -494,6 +495,7 @@ export const useWorkoutStore = create<WorkoutStore>()(
           return;
         }
 
+        const nowIso = new Date().toISOString();
         set({
           activeSession: {
             ...activeSession,
@@ -504,22 +506,9 @@ export const useWorkoutStore = create<WorkoutStore>()(
 
               return {
                 ...entry,
-                sets: entry.sets.map((setEntry) => {
-                  if (setEntry.id !== setId) {
-                    return setEntry;
-                  }
-
-                  const nextSet = { ...setEntry, ...patch };
-                  const completed =
-                    entry.exerciseType === 'time'
-                      ? (nextSet.durationSec ?? 0) > 0
-                      : (nextSet.reps ?? 0) > 0;
-
-                  return {
-                    ...nextSet,
-                    completed,
-                  };
-                }),
+                sets: entry.sets.map((setEntry) =>
+                  setEntry.id === setId ? applySetPatch(entry.exerciseType, setEntry, patch, nowIso) : setEntry,
+                ),
               };
             }),
           },

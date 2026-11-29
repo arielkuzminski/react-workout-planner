@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import Papa from 'papaparse';
 import { ChevronRight, ClipboardList, Download, Dumbbell, Loader, PlayCircle, RefreshCw, ShieldCheck, Upload } from 'lucide-react';
 import AppDialog from '../components/AppDialog';
 import NumberField from '../components/NumberField';
@@ -10,13 +9,13 @@ import { generateSampleData } from '../data/sampleData';
 import { useWorkoutStore } from '../store';
 import { useBackupStore } from '../store/backupStore';
 import { usePreferencesStore } from '../store/preferencesStore';
-import { LegacyWorkoutSession, PlanId } from '../types';
 import {
   applyBackupPreferences,
   createBackupPayloadFromStores,
   readAutoBackupSnapshot,
 } from '../utils/autoBackup';
 import { ImportSummary, ParsedBackup, parseBackup } from '../utils/backup';
+import { buildCsv, parseCsv } from '../utils/csv';
 import { downloadTextFile } from '../utils/download';
 import { isIosDevice, isStandaloneMode } from '../utils/pwa';
 import {
@@ -25,7 +24,6 @@ import {
   requestRestTimerNotificationPermission,
   requiresInstalledPwaForReliableNotifications,
 } from '../utils/restTimerAlerts';
-import { createId, legacySessionToV2 } from '../utils/sessionUtils';
 import {
   StoragePersistence,
   getStoragePersistence,
@@ -63,6 +61,7 @@ const hasImportableData = (backup: ParsedBackup) =>
 export default function Settings() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const completedSessions = useWorkoutStore((state) => state.completedSessions);
+  const exerciseLibrary = useWorkoutStore((state) => state.exerciseLibrary);
   const importCompletedSessions = useWorkoutStore((state) => state.importCompletedSessions);
   const importBackup = useWorkoutStore((state) => state.importBackup);
   const restoreFromBackup = useWorkoutStore((state) => state.restoreFromBackup);
@@ -154,24 +153,66 @@ export default function Settings() {
   };
 
   const handleExportCsv = () => {
-    const rows = completedSessions.flatMap((session) =>
-      session.entries.flatMap((entry) =>
-        entry.sets.map((set) => ({
-          date: session.completedAt ?? session.startedAt,
-          workoutType: session.planId ?? '',
-          exerciseId: entry.exerciseId,
-          weight: set.weight ?? 0,
-          reps: entry.exerciseType === 'time' ? set.durationSec ?? 0 : set.reps ?? 0,
-        }))
-      )
-    );
-
     void downloadTextFile(
       `silka-export-${new Date().toISOString().slice(0, 10)}.csv`,
-      Papa.unparse(rows),
+      buildCsv(completedSessions),
       'text/csv'
     );
     setMessage('Wyeksportowano CSV (do analizy w arkuszu — pełną kopię zapisuje eksport JSON).');
+  };
+
+  const importJsonText = (text: string) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      setMessage('Błąd importu: plik nie jest poprawnym plikiem JSON.', 'error');
+      return;
+    }
+
+    const backup = parseBackup(parsed);
+    if (!backup) {
+      setMessage('Błąd importu: ten plik nie wygląda na kopię danych Siłki.', 'error');
+      return;
+    }
+
+    if (!hasImportableData(backup)) {
+      setMessage(
+        backup.skippedSessions > 0
+          ? `Plik nie zawiera poprawnych danych do importu (uszkodzone sesje: ${backup.skippedSessions}).`
+          : 'Plik nie zawiera sesji, planów ani ćwiczeń do importu.',
+        'error'
+      );
+      return;
+    }
+
+    const summary = importBackup(backup);
+    if (backup.format === 'full' || backup.format === 'emergency') {
+      applyBackupPreferences(backup.preferences);
+    }
+    setMessage(describeImport(summary));
+  };
+
+  const importCsvText = (text: string) => {
+    const result = parseCsv(text, exerciseLibrary);
+    if (!result) {
+      setMessage('Błąd importu: plik CSV nie ma kolumn eksportu Siłki (date, exerciseId, weight, reps).', 'error');
+      return;
+    }
+
+    if (result.sessions.length === 0) {
+      setMessage(`Plik CSV nie zawiera poprawnych danych (pominięte wiersze: ${result.skippedRows}).`, 'error');
+      return;
+    }
+
+    const summary = importBackup({
+      format: 'csv',
+      activeSession: null,
+      completedSessions: result.sessions,
+      skippedSessions: 0,
+    });
+    const skippedRows = result.skippedRows > 0 ? ` Pominięte wiersze CSV: ${result.skippedRows}.` : '';
+    setMessage(`${describeImport(summary)}${skippedRows}`);
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -188,98 +229,20 @@ export default function Settings() {
 
     setMessage('');
 
-    if (file.name.endsWith('.json')) {
-      const reader = new FileReader();
-      reader.onerror = () => {
-        setMessage('Nie udało się odczytać pliku.', 'error');
-      };
-      reader.onload = (loadEvent) => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(String(loadEvent.target?.result || ''));
-        } catch {
-          setMessage('Błąd importu: plik nie jest poprawnym plikiem JSON.', 'error');
-          return;
-        }
-
-        const backup = parseBackup(parsed);
-        if (!backup) {
-          setMessage('Błąd importu: ten plik nie wygląda na kopię danych Siłki.', 'error');
-          return;
-        }
-
-        if (!hasImportableData(backup)) {
-          setMessage(
-            backup.skippedSessions > 0
-              ? `Plik nie zawiera poprawnych danych do importu (uszkodzone sesje: ${backup.skippedSessions}).`
-              : 'Plik nie zawiera sesji, planów ani ćwiczeń do importu.',
-            'error'
-          );
-          return;
-        }
-
-        const summary = importBackup(backup);
-        if (backup.format === 'full' || backup.format === 'emergency') {
-          applyBackupPreferences(backup.preferences);
-        }
-        setMessage(describeImport(summary));
-      };
-      reader.readAsText(file);
-    } else {
-      Papa.parse(file, {
-        header: true,
-        complete: (results) => {
-          const rows = results.data as Array<Record<string, string>>;
-          const sessionsMap = new Map<string, LegacyWorkoutSession>();
-
-          rows.forEach((row) => {
-            if (!row.date || !row.workoutType) {
-              return;
-            }
-            const weight = Number(row.weight || 0);
-            const reps = Number(row.reps || 0);
-            if (weight < 0 || weight > 9999 || reps < 0 || reps > 9999) {
-              return;
-            }
-            const key = `${row.date}-${row.workoutType}`;
-            if (!sessionsMap.has(key)) {
-              sessionsMap.set(key, {
-                id: createId('legacy'),
-                date: row.date,
-                workoutType: row.workoutType as PlanId,
-                exercises: [],
-              });
-            }
-            const session = sessionsMap.get(key)!;
-            const existingExercise = session.exercises.find((e) => e.exerciseId === row.exerciseId);
-            if (existingExercise) {
-              if (row.reps) {
-                existingExercise.sets.push({
-                  setNumber: existingExercise.sets.length + 1,
-                  reps,
-                });
-              }
-            } else {
-              session.exercises.push({
-                exerciseId: row.exerciseId || '',
-                weight,
-                sets: row.reps ? [{ setNumber: 1, reps }] : [],
-              });
-            }
-          });
-
-          if (sessionsMap.size === 0) {
-            setMessage('Plik CSV nie zawiera prawidłowych danych.', 'error');
-            return;
-          }
-
-          importCompletedSessions(
-            Array.from(sessionsMap.values()).map((session) => legacySessionToV2(session))
-          );
-          setMessage('Zaimportowano dane z CSV.');
-        },
-      });
-    }
+    const isCsv = file.name.toLowerCase().endsWith('.csv');
+    const reader = new FileReader();
+    reader.onerror = () => {
+      setMessage('Nie udało się odczytać pliku.', 'error');
+    };
+    reader.onload = (loadEvent) => {
+      const text = String(loadEvent.target?.result ?? '');
+      if (isCsv) {
+        importCsvText(text);
+      } else {
+        importJsonText(text);
+      }
+    };
+    reader.readAsText(file);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = '';

@@ -48,6 +48,8 @@ export const createCustomPlanRecord = (
   createdAt: new Date().toISOString(),
 });
 
+const DELETED_PLAN_LABEL = 'Usunięty plan';
+
 export const getPlanNameById = (
   plans: WorkoutPlan[],
   planId?: PlanId,
@@ -57,11 +59,18 @@ export const getPlanNameById = (
     return fallback;
   }
 
-  return plans.find((plan) => plan.id === planId)?.name ?? `Plan ${planId}`;
+  return plans.find((plan) => plan.id === planId)?.name ?? DELETED_PLAN_LABEL;
 };
 
 export const getPlanLabelBySession = (
   plans: WorkoutPlan[],
   session: WorkoutSession,
   fallback = 'Quick log',
-): string => getPlanNameById(plans, session.planId, fallback);
+): string => {
+  if (!session.planId) {
+    return fallback;
+  }
+
+  // Current name if the plan still exists, otherwise the name saved with the session.
+  return plans.find((plan) => plan.id === session.planId)?.name ?? session.planName ?? DELETED_PLAN_LABEL;
+};

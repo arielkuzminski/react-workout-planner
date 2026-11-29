@@ -8,6 +8,7 @@ import { SessionEntry, SessionSet, WorkoutSession } from '../types';
 import { useWorkoutStore } from '../store';
 import { usePreferencesStore } from '../store/preferencesStore';
 import { createId } from '../utils/sessionUtils';
+import { getSessionDate } from '../utils/sessionTime';
 import { getPlanLabelBySession } from '../utils/templateUtils';
 
 interface SessionEditorProps {
@@ -31,7 +32,7 @@ export default function SessionEditor({ session, onSave, onCancel }: SessionEdit
 
   const title = getPlanLabelBySession(plans, session, 'Freestyle session');
   const dateLabel = format(
-    new Date(session.endedAt || session.completedAt || session.startedAt),
+    getSessionDate(session),
     "d MMM yyyy, HH:mm",
     { locale: pl },
   );

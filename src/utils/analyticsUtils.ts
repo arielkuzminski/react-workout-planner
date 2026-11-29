@@ -1,7 +1,9 @@
 import { SessionEntry, WorkoutSession } from '../types';
+import { getSessionDurationMinutes } from './sessionTime';
 
 export interface SessionStats {
-  durationMinutes: number;
+  /** null when unknown (session left open and finished much later). */
+  durationMinutes: number | null;
   totalVolume: number;
   totalSets: number;
   totalExercises: number;
@@ -28,11 +30,12 @@ export const calculateSessionStats = (
   session: WorkoutSession,
   previousSessions: WorkoutSession[]
 ): SessionStats => {
-  const startTime = new Date(session.startedAt).getTime();
-  const endTime = new Date(session.completedAt ?? session.endedAt ?? session.startedAt).getTime();
-  const durationMinutes = Math.round((endTime - startTime) / 60000);
+  const durationMinutes = getSessionDurationMinutes(session);
 
-  const totalVolume = session.entries.reduce((sum, entry) => sum + getEntryVolume(entry), 0);
+  // Volume is kilograms × reps; seconds of time-based exercises are not kilograms.
+  const totalVolume = session.entries
+    .filter((entry) => entry.exerciseType === 'weight')
+    .reduce((sum, entry) => sum + getEntryVolume(entry), 0);
   const totalSets = session.entries.reduce((sum, entry) => sum + entry.sets.length, 0);
   const totalExercises = session.entries.length;
 

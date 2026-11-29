@@ -8,28 +8,42 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import ExercisePicker from '../components/ExercisePicker';
+import ExercisePicker, { PickerExercise } from '../components/ExercisePicker';
 import { useWorkoutStore } from '../store';
 import { getEntryVolume } from '../utils/analyticsUtils';
+import { getSessionDate } from '../utils/sessionTime';
 
 export default function Progress() {
   const completedSessions = useWorkoutStore((state) => state.completedSessions);
   const exerciseLibrary = useWorkoutStore((state) => state.exerciseLibrary);
   const [selectedExerciseId, setSelectedExerciseId] = useState('');
 
-  const usedExerciseIds = useMemo(() => {
-    const ids = new Set<string>();
+  // Built from history, not from the library: exercises that were deleted or came
+  // from an import without definitions still have their progress charted.
+  const usedExercises = useMemo(() => {
+    const libraryById = new Map(exerciseLibrary.map((exercise) => [exercise.id, exercise]));
+    const used = new Map<string, PickerExercise>();
     completedSessions.forEach((session) => {
-      session.entries.forEach((entry) => ids.add(entry.exerciseId));
+      session.entries.forEach((entry) => {
+        if (used.has(entry.exerciseId)) {
+          return;
+        }
+        used.set(
+          entry.exerciseId,
+          libraryById.get(entry.exerciseId) ?? {
+            id: entry.exerciseId,
+            name: entry.exerciseNameSnapshot || entry.exerciseName,
+            type: entry.exerciseType,
+            targetSets: entry.targetSets,
+            repRange: entry.repRange,
+          },
+        );
+      });
     });
-    return Array.from(ids);
-  }, [completedSessions]);
-  const usedExercises = useMemo(
-    () => exerciseLibrary.filter((exercise) => usedExerciseIds.includes(exercise.id)),
-    [exerciseLibrary, usedExerciseIds],
-  );
+    return Array.from(used.values());
+  }, [completedSessions, exerciseLibrary]);
 
-  const selectedExercise = exerciseLibrary.find((exercise) => exercise.id === selectedExerciseId);
+  const selectedExercise = usedExercises.find((exercise) => exercise.id === selectedExerciseId);
 
   const progressionData = useMemo(() => {
     if (!selectedExerciseId) {
@@ -57,7 +71,7 @@ export default function Progress() {
 
         return [
           {
-            date: new Date(session.completedAt ?? session.startedAt).toLocaleDateString('pl-PL'),
+            date: getSessionDate(session).toLocaleDateString('pl-PL'),
             volume,
             topSet: entry.exerciseType === 'weight'
               ? `${topSet?.weight ?? 0}kg × ${topSet?.reps ?? 0}`
@@ -81,14 +95,12 @@ export default function Progress() {
         </div>
         <div className="rounded-[2rem] border border-border bg-surface-card p-4 sm:p-5 shadow-sm">
           <p className="text-sm text-text-secondary">Ćwiczenia w obiegu</p>
-          <p className="mt-2 text-3xl sm:text-4xl font-bold text-text-primary">{usedExerciseIds.length}</p>
+          <p className="mt-2 text-3xl sm:text-4xl font-bold text-text-primary">{usedExercises.length}</p>
         </div>
         <div className="rounded-[2rem] border border-border bg-surface-card p-4 sm:p-5 shadow-sm">
           <p className="text-sm text-text-secondary">Ostatnia sesja</p>
           <p className="mt-2 text-lg sm:text-xl font-bold break-words text-text-primary">
-            {completedSessions[0]
-              ? new Date(completedSessions[0].completedAt ?? completedSessions[0].startedAt).toLocaleDateString('pl-PL')
-              : 'Brak'}
+            {completedSessions[0] ? getSessionDate(completedSessions[0]).toLocaleDateString('pl-PL') : 'Brak'}
           </p>
         </div>
       </section>

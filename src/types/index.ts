@@ -44,6 +44,8 @@ export interface SessionSet {
   reps?: number;
   durationSec?: number;
   completed: boolean;
+  /** When the set got its result (active session only; older data has none). */
+  completedAt?: string;
 }
 
 export type SetEntry = SessionSet;
@@ -68,6 +70,8 @@ export interface WorkoutSession {
   endedAt?: string;
   status: SessionStatus;
   planId?: PlanId;
+  /** Plan name at the time the session started, so history survives deleting the plan. */
+  planName?: string;
   notes: string;
   entries: SessionEntry[];
 }

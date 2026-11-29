@@ -82,6 +82,7 @@ const sanitizeSet = (value: unknown, index: number, exerciseType: ExerciseType):
     reps: reps === undefined ? undefined : Math.round(reps),
     durationSec: durationSec === undefined ? undefined : Math.round(durationSec),
     completed: typeof value.completed === 'boolean' ? value.completed : recorded,
+    completedAt: isValidDateString(value.completedAt) ? value.completedAt : undefined,
   };
 };
 
@@ -158,6 +159,7 @@ export const sanitizeSession = (value: unknown): WorkoutSession | null => {
     endedAt: isValidDateString(value.endedAt) ? value.endedAt : undefined,
     status,
     planId: isNonEmptyString(value.planId) ? value.planId : undefined,
+    planName: isNonEmptyString(value.planName) ? value.planName : undefined,
     notes: typeof value.notes === 'string' ? value.notes : '',
     entries,
   };

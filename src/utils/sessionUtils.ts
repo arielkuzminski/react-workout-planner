@@ -63,9 +63,27 @@ export const createSession = (
     startedAt: new Date().toISOString(),
     status: 'active',
     planId,
+    planName: plan?.name,
     notes: '',
     entries,
   };
+};
+
+/**
+ * Applies an edit to a set of the active session. A set gets a `completedAt`
+ * timestamp the moment it gets a result, keeps it while being corrected, and
+ * loses it when the result is cleared.
+ */
+export const applySetPatch = (
+  exerciseType: SessionEntry['exerciseType'],
+  set: SessionSet,
+  patch: Partial<Pick<SessionSet, 'weight' | 'reps' | 'durationSec'>>,
+  nowIso: string,
+): SessionSet => {
+  const nextSet = { ...set, ...patch };
+  const completed = exerciseType === 'time' ? (nextSet.durationSec ?? 0) > 0 : (nextSet.reps ?? 0) > 0;
+  const completedAt = completed ? set.completedAt ?? nowIso : undefined;
+  return { ...nextSet, completed, completedAt };
 };
 
 export const isRecordedSet = (entry: SessionEntry, set: SessionSet) =>

@@ -48,7 +48,7 @@ export const buildBackupPayload = (
   backupSettings: source.backupEnabled === undefined ? undefined : { enabled: source.backupEnabled },
 });
 
-export type BackupFormat = 'full' | 'sessions-only' | 'legacy' | 'emergency';
+export type BackupFormat = 'full' | 'sessions-only' | 'legacy' | 'emergency' | 'csv';
 
 export interface ParsedBackup {
   format: BackupFormat;
@@ -203,16 +203,39 @@ const sessionTime = (session: WorkoutSession) =>
 export const sortSessionsNewestFirst = (sessions: WorkoutSession[]) =>
   [...sessions].sort((left, right) => sessionTime(right) - sessionTime(left));
 
-/** Adds incoming sessions; when an id already exists locally the local copy wins. */
+const timestampKey = (value: string | undefined) => {
+  const time = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? time : null;
+};
+
+/**
+ * Adds incoming sessions; an existing session always wins. A session counts as
+ * already present when its id matches, or when it starts at exactly the moment
+ * a local session started or finished. CSV files carry no ids, and older CSV
+ * exports were dated by the finish time.
+ */
 export const mergeSessionsLocalFirst = (local: WorkoutSession[], incoming: WorkoutSession[]) => {
-  const seen = new Set(local.map((session) => session.id));
+  const seenIds = new Set(local.map((session) => session.id));
+  const seenTimes = new Set<number>();
+  local.forEach((session) => {
+    [session.startedAt, session.completedAt].forEach((value) => {
+      const key = timestampKey(value);
+      if (key !== null) {
+        seenTimes.add(key);
+      }
+    });
+  });
   const added: WorkoutSession[] = [];
 
   incoming.forEach((session) => {
-    if (seen.has(session.id)) {
+    const startKey = timestampKey(session.startedAt);
+    if (seenIds.has(session.id) || (startKey !== null && seenTimes.has(startKey))) {
       return;
     }
-    seen.add(session.id);
+    seenIds.add(session.id);
+    if (startKey !== null) {
+      seenTimes.add(startKey);
+    }
     added.push(session);
   });
 

@@ -13,6 +13,7 @@ const validSession = {
   completedAt: '2026-03-01T11:00:00.000Z',
   status: 'completed',
   planId: 'A',
+  planName: 'Trening A',
   notes: '',
   entries: [
     {
@@ -26,7 +27,7 @@ const validSession = {
       unit: 'kg',
       notes: '',
       sets: [
-        { id: 'set_1', setNumber: 1, weight: 40, reps: 8, completed: true },
+        { id: 'set_1', setNumber: 1, weight: 40, reps: 8, completed: true, completedAt: '2026-03-01T10:12:00.000Z' },
         { id: 'set_2', setNumber: 2, weight: 40, reps: 7, completed: true },
       ],
     },

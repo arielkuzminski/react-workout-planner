@@ -2,8 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { ExerciseDefinition, MovementGroup } from '../types';
 
+/** Library exercises, or exercises known only from history (no movement group). */
+export type PickerExercise = Pick<ExerciseDefinition, 'id' | 'name' | 'type' | 'targetSets' | 'repRange'> & {
+  movementGroup?: MovementGroup;
+};
+
 interface ExercisePickerProps {
-  exercises: ExerciseDefinition[];
+  exercises: PickerExercise[];
   value: string[];
   onChange: (exerciseIds: string[]) => void;
   onSubmit: (exerciseIds: string[]) => void;
@@ -17,12 +22,15 @@ interface ExercisePickerProps {
   subtitle?: string;
 }
 
-const GROUP_ORDER: MovementGroup[] = ['legs', 'push', 'pull'];
+type PickerGroup = MovementGroup | 'other';
 
-const GROUP_LABELS: Record<MovementGroup, string> = {
+const GROUP_ORDER: PickerGroup[] = ['legs', 'push', 'pull', 'other'];
+
+const GROUP_LABELS: Record<PickerGroup, string> = {
   legs: 'Legs',
   push: 'Push',
   pull: 'Pull',
+  other: 'Inne',
 };
 
 export default function ExercisePicker({
@@ -55,7 +63,7 @@ export default function ExercisePicker({
     return GROUP_ORDER.map((group) => ({
       group,
       label: GROUP_LABELS[group],
-      items: filtered.filter((exercise) => exercise.movementGroup === group),
+      items: filtered.filter((exercise) => (exercise.movementGroup ?? 'other') === group),
     })).filter((section) => section.items.length > 0);
   }, [exercises, search]);
 

@@ -1,8 +1,8 @@
-import { ExerciseDefinition, SessionEntry } from '../types';
-import { calculateProgressionSuggestion, formatPerformance } from '../utils/progressionLogic';
+import { SessionEntry } from '../types';
+import { ProgressionTarget, calculateProgressionSuggestion, formatPerformance } from '../utils/progressionLogic';
 
 interface ProgressIndicatorProps {
-  definition: ExerciseDefinition;
+  definition: ProgressionTarget;
   entry: SessionEntry;
   previousEntry?: SessionEntry;
   weightIncrementKg?: number;
@@ -40,8 +40,7 @@ export default function ProgressIndicator({
         <p className="break-words">{suggestion.reason}</p>
         {suggestion.newWeight !== undefined && (
           <p className="mt-1 font-medium break-words">
-            Następny target: {suggestion.newWeight}
-            {definition.unit}
+            Następny target: {suggestion.newWeight} {definition.unit === 'sec' ? 's' : 'kg'}
           </p>
         )}
       </div>

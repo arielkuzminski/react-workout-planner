@@ -14,8 +14,25 @@ export const formatPerformance = (entry: SessionEntry) => {
     .join(' • ');
 };
 
+/** The fields progression needs; available from a library definition or from a logged entry. */
+export type ProgressionTarget = Pick<
+  ExerciseDefinition,
+  'id' | 'name' | 'type' | 'targetSets' | 'repRange' | 'defaultWeight' | 'unit'
+>;
+
+/** Used when the exercise is no longer in the library (e.g. deleted custom exercise). */
+export const progressionTargetFromEntry = (entry: SessionEntry): ProgressionTarget => ({
+  id: entry.exerciseId,
+  name: entry.exerciseName,
+  type: entry.exerciseType,
+  targetSets: entry.targetSets,
+  repRange: entry.repRange,
+  defaultWeight: 0,
+  unit: entry.unit,
+});
+
 export const calculateProgressionSuggestion = (
-  definition: ExerciseDefinition,
+  definition: ProgressionTarget,
   entry: SessionEntry,
   weightIncrementKg = 2.5
 ): ProgressionSuggestion => {
@@ -23,7 +40,11 @@ export const calculateProgressionSuggestion = (
     definition.type === 'time' ? (set.durationSec ?? 0) > 0 : (set.reps ?? 0) > 0
   );
 
-  const currentWeight = completedSets[0]?.weight ?? definition.defaultWeight;
+  // For time-based exercises the progressed value is the duration, not the weight.
+  const currentWeight =
+    definition.type === 'time'
+      ? completedSets[0]?.durationSec ?? definition.repRange.min
+      : completedSets[0]?.weight ?? definition.defaultWeight;
 
   if (completedSets.length < definition.targetSets) {
     return {

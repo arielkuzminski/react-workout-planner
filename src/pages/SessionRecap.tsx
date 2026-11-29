@@ -13,7 +13,7 @@ export default function SessionRecap() {
   const createCustomPlan = useWorkoutStore((state) => state.createCustomPlan);
 
   const lastSession = completedSessions[0];
-  const previousSessions = completedSessions.slice(1);
+  const previousSessions = useMemo(() => completedSessions.slice(1), [completedSessions]);
   const [planName, setPlanName] = useState('');
   const [planDescription, setPlanDescription] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
@@ -110,8 +110,8 @@ export default function SessionRecap() {
       <section className="grid grid-cols-2 gap-3 sm:gap-4">
         <div className="bg-surface-card rounded-2xl border border-border shadow-sm p-4 sm:p-5 text-center">
           <Clock className="w-6 h-6 mx-auto text-brand-text mb-2" />
-          <p className="text-2xl sm:text-3xl font-bold text-text-primary">{stats.durationMinutes}</p>
-          <p className="text-sm text-text-secondary">minut</p>
+          <p className="text-2xl sm:text-3xl font-bold text-text-primary">{stats.durationMinutes ?? '—'}</p>
+          <p className="text-sm text-text-secondary">{stats.durationMinutes === null ? 'czas nieznany' : 'minut'}</p>
         </div>
         <div className="bg-surface-card rounded-2xl border border-border shadow-sm p-4 sm:p-5 text-center">
           <Dumbbell className="w-6 h-6 mx-auto text-success-text mb-2" />

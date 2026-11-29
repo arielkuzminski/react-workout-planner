@@ -6,6 +6,7 @@ import AppDialog from '../components/AppDialog';
 import SessionEditor from '../components/SessionEditor';
 import { useWorkoutStore } from '../store';
 import { SessionEntry, WorkoutSession } from '../types';
+import { getSessionDate } from '../utils/sessionTime';
 import { getPlanLabelBySession } from '../utils/templateUtils';
 
 export default function History() {
@@ -52,7 +53,7 @@ export default function History() {
   }
 
   const openSaveDialog = (session: WorkoutSession) => {
-    const baseDate = new Date(session.endedAt || session.completedAt || session.startedAt);
+    const baseDate = getSessionDate(session);
     const defaultName = `Freestyle session — ${format(baseDate, 'd MMM yyyy', { locale: pl })}`;
     setSavingSession(session);
     setPlanName(defaultName);
@@ -128,7 +129,7 @@ export default function History() {
                     {getPlanLabelBySession(plans, session, 'Freestyle session')}
                   </h3>
                   <span className="rounded-full bg-surface-raised px-3 py-1 text-xs font-semibold text-text-secondary">
-                    {formatDistanceToNowStrict(new Date(session.endedAt || session.startedAt), {
+                    {formatDistanceToNowStrict(getSessionDate(session), {
                       addSuffix: true,
                       locale: pl,
                     })}
@@ -266,7 +267,7 @@ export default function History() {
         description={
           sessionPendingDelete
             ? `Sesja „${getPlanLabelBySession(plans, sessionPendingDelete, 'Freestyle session')}” z ${format(
-                new Date(sessionPendingDelete.endedAt || sessionPendingDelete.completedAt || sessionPendingDelete.startedAt),
+                getSessionDate(sessionPendingDelete),
                 'd MMM yyyy, HH:mm',
                 { locale: pl },
               )} zostanie trwale usunięta z historii. Tej operacji nie da się cofnąć.`

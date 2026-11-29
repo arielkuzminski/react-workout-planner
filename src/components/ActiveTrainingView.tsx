@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
+import { format } from 'date-fns';
+import { pl } from 'date-fns/locale';
+import { AlertTriangle, CheckCircle2, Clock, Trash2 } from 'lucide-react';
 import AppDialog from './AppDialog';
 import ExerciseLogger from './ExerciseLogger';
 import ExercisePicker from './ExercisePicker';
@@ -9,6 +11,8 @@ import RestTimer from './RestTimer';
 import { ExerciseDefinition, SessionEntry } from '../types';
 import { useWorkoutStore } from '../store';
 import { usePreferencesStore } from '../store/preferencesStore';
+import { progressionTargetFromEntry } from '../utils/progressionLogic';
+import { isStaleActiveSession } from '../utils/sessionTime';
 import { getLastCompletedEntry, getLastCompletedEntryForPlan } from '../utils/sessionUtils';
 
 export default function ActiveTrainingView() {
@@ -18,20 +22,40 @@ export default function ActiveTrainingView() {
   const [entryPendingRemoval, setEntryPendingRemoval] = useState<SessionEntry | null>(null);
   const [removeEntryReason, setRemoveEntryReason] = useState<'trash' | 'last-set' | null>(null);
   const [showEmptyCompletionDialog, setShowEmptyCompletionDialog] = useState(false);
+  const [mountedAt] = useState(() => Date.now());
 
   useEffect(() => {
+    let cancelled = false;
+
     const acquire = async () => {
+      if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') {
+        return;
+      }
       try {
-        if ('wakeLock' in navigator) {
-          wakeLockRef.current = await navigator.wakeLock.request('screen');
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (cancelled) {
+          void sentinel.release();
+          return;
         }
+        wakeLockRef.current = sentinel;
       } catch {}
     };
 
-    acquire();
+    // The browser drops the lock whenever the page is hidden (music app, locked
+    // phone), so take it again when the training screen comes back.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && (!wakeLockRef.current || wakeLockRef.current.released)) {
+        void acquire();
+      }
+    };
+
+    void acquire();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      wakeLockRef.current?.release();
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      void wakeLockRef.current?.release();
       wakeLockRef.current = null;
     };
   }, []);
@@ -107,6 +131,8 @@ export default function ActiveTrainingView() {
     return null;
   }
 
+  const sessionIsStale = isStaleActiveSession(activeSession, mountedAt);
+
   const handleAddExercises = (exerciseIds: string[]) => {
     if (exerciseIds.length === 0) {
       return;
@@ -169,12 +195,34 @@ export default function ActiveTrainingView() {
         </div>
       </section>
 
+      {sessionIsStale && (
+        <section className="rounded-2xl border border-warning-border bg-warning-soft p-4 sm:p-5 space-y-3">
+          <div className="flex items-start gap-3">
+            <Clock className="mt-0.5 h-5 w-5 shrink-0 text-warning-text" />
+            <div className="space-y-1">
+              <p className="font-semibold text-warning-text">
+                Ta sesja jest otwarta od {format(new Date(activeSession.startedAt), "EEEE, d MMM 'o' HH:mm", { locale: pl })}
+              </p>
+              <p className="text-sm text-warning-text">
+                Jeśli tamten trening już się skończył, zakończ sesję teraz — zapisze się z datą rozpoczęcia. Nowy trening
+                zacznij potem jako osobną sesję.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleComplete}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-success px-5 py-3 font-semibold text-text-inverted transition-colors hover:bg-success-hover active:bg-success-active focus-visible:ring-2 focus-visible:ring-success-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:w-auto"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Zakończ tamtą sesję
+          </button>
+        </section>
+      )}
+
       <section className="space-y-4">
         {activeSession.entries.map((entry, index) => {
-          const definition = definitionMap.get(entry.exerciseId);
-          if (!definition) {
-            return null;
-          }
+          // An exercise deleted from the library stays visible and editable in the draft.
+          const definition = definitionMap.get(entry.exerciseId) ?? progressionTargetFromEntry(entry);
 
           return (
             <div
