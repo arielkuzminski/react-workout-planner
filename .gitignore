@@ -4,3 +4,5 @@ node_modules
 .cp-images/
 dist/
 dist
+# Claude Code local settings
+.claude/settings.local.json
