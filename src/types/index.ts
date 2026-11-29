@@ -25,8 +25,6 @@ export interface ExerciseDefinition {
   isHidden: boolean;
 }
 
-export type ExerciseLibraryItem = ExerciseDefinition;
-
 export interface WorkoutPlan {
   id: PlanId;
   name: string;
@@ -47,8 +45,6 @@ export interface SessionSet {
   /** When the set got its result (active session only; older data has none). */
   completedAt?: string;
 }
-
-export type SetEntry = SessionSet;
 
 export interface SessionEntry {
   id: string;
@@ -76,32 +72,6 @@ export interface WorkoutSession {
   entries: SessionEntry[];
 }
 
-export type Session = WorkoutSession;
-
-export interface ExerciseHistorySummary {
-  exerciseId: string;
-  exerciseName: string;
-  lastWeight?: number;
-  lastReps?: number;
-  lastDurationSec?: number;
-  lastCompletedAt?: string;
-}
-
-export interface ExercisePerformanceSummary {
-  exerciseId: string;
-  exerciseName: string;
-  lastWeight?: number;
-  lastReps?: number;
-  lastDurationSec?: number;
-  completedAt: string;
-}
-
-export interface ExerciseHistoryPoint {
-  sessionId: string;
-  completedAt: string;
-  entry: SessionEntry;
-}
-
 export interface ProgressionSuggestion {
   exerciseId: string;
   exerciseName: string;
@@ -114,8 +84,8 @@ export interface ProgressionSuggestion {
 export interface ExportPayload {
   schemaVersion: number;
   exportedAt: string;
-  activeSession: Session | null;
-  completedSessions: Session[];
+  activeSession: WorkoutSession | null;
+  completedSessions: WorkoutSession[];
 }
 
 export interface BackupSettings {

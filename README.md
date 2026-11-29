@@ -7,7 +7,8 @@ Silka to local-first dziennik treningowy zbudowany w React + TypeScript. Aplikac
 - Rejestrowanie aktywnej sesji treningowej z ćwiczeniami siłowymi i czasowymi.
 - Historia ukończonych sesji oraz dashboard z wykresami progresu.
 - Systemowe i własne plany treningowe z edycją kolejności ćwiczeń.
-- Import danych z JSON i CSV oraz ręczny eksport do JSON i CSV.
+- Pełna kopia danych do pliku JSON (historia, własne plany, własne ćwiczenia, ustawienia) i eksport CSV do arkusza.
+- Import kopii JSON (także starszych formatów) i CSV — import tylko dodaje brakujące dane, niczego nie nadpisuje.
 - Automatyczny lokalny backup snapshotu aplikacji do `localStorage`.
 - Motywy interfejsu zapisane lokalnie na urządzeniu.
 - Obsługa `prefers-reduced-motion` dla timera przerwy.
@@ -28,12 +29,24 @@ npm run dev
 
 Domyślnie Vite uruchamia aplikację pod `http://localhost:5173`.
 
+### Testy i kontrola jakości
+
+```bash
+npm test        # testy jednostkowe (Vitest)
+npm run lint    # ESLint
+npm run build   # typecheck + build produkcyjny
+```
+
+CI (GitHub Actions) uruchamia lint, testy i build przy każdym pushu i PR.
+
 ### Build produkcyjny
 
 ```bash
 npm run build
 npm run preview
 ```
+
+`npm run preview` serwuje build z tymi samymi nagłówkami bezpieczeństwa (CSP itd.) co produkcja — są zdefiniowane w `vercel.json`.
 
 ## Architektura
 
@@ -84,8 +97,8 @@ Silka działa w modelu local-first:
 
 - `activeSession`
 - `completedSessions`
-- `plans`
-- ustawienie włączenia backupu
+- `plans` i `exerciseLibrary`
+- preferencje treningu i ustawienie włączenia backupu
 
 Backup można:
 
@@ -93,31 +106,40 @@ Backup można:
 - odczytać jako ostatni lokalny snapshot,
 - wykorzystać do odzyskania danych z poziomu UI.
 
-Uwaga: auto-backup nie zapisuje plików na dysk. Nadal warto wykonywać ręczny eksport JSON jako zewnętrzną kopię bezpieczeństwa.
+Uwaga: auto-backup nie zapisuje plików na dysk i leży w tej samej przeglądarce. Jedyną ochroną przed wyczyszczeniem danych przeglądarki albo zmianą telefonu jest eksport JSON do pliku — aplikacja przypomina o nim, jeśli ostatni był ponad 14 dni temu, i prosi przeglądarkę o trwałe przechowywanie danych (`navigator.storage.persist()`).
+
+### Odporność na uszkodzone dane
+
+Wszystko, co trafia do aplikacji z zewnątrz (importowany plik, auto-backup) oraz stan wczytywany przy starcie, przechodzi przez `src/utils/sanitize.ts`. Uszkodzone fragmenty są pomijane zamiast wywracać aplikację. Gdy mimo to wystąpi błąd, ekran błędu pozwala pobrać surową kopię danych, którą można potem zaimportować.
 
 ## Import / eksport
 
 ### Eksport
 
-- JSON: pełny eksport historii ukończonych sesji
-- CSV: płaskie dane serii do dalszej analizy
+- JSON: pełna kopia — historia, własne plany, własne ćwiczenia, preferencje (`schemaVersion: 2`, starsze wersje aplikacji nadal odczytają z niego sesje)
+- CSV: jeden wiersz na serię (`date` = początek treningu, `workoutType`, `exerciseId`, `exerciseName`, `exerciseType`, `setNumber`, `weight`, `reps`); nazwy są zabezpieczone przed formułami arkusza
 
 ### Import
 
 Obsługiwane formaty:
 
-- aktualny JSON aplikacji (`schemaVersion: 2`)
-- starszy JSON legacy
-- legacy CSV
+- pełna kopia JSON i starszy eksport JSON z samą historią
+- kopia awaryjna z ekranu błędu
+- legacy JSON i wczesny JSON v2 (`templateId`)
+- CSV (aktualny i starszy, bez nazw ćwiczeń)
+
+Import scala dane: sesja, która już jest w aplikacji (to samo id albo ten sam moment rozpoczęcia), nie zostanie zdublowana ani nadpisana. Przykładowe pliki starszych formatów są w `src/__fixtures__/` i są sprawdzane testami.
 
 ## Storage keys
 
-Wspólne klucze storage są zdefiniowane w [src/constants/storage.ts](/R:/repo/silka/src/constants/storage.ts):
+Wspólne klucze storage są zdefiniowane w [src/constants/storage.ts](src/constants/storage.ts):
 
 - `workout-store`
 - `silka-theme`
 - `silka-auto-backup`
 - `silka-auto-backup-settings`
+- `silka-user-preferences`
+- `silka-rest-timer`
 
 ## Najważniejsze ekrany
 

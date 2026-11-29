@@ -158,7 +158,12 @@ export const sanitizeSession = (value: unknown): WorkoutSession | null => {
     completedAt,
     endedAt: isValidDateString(value.endedAt) ? value.endedAt : undefined,
     status,
-    planId: isNonEmptyString(value.planId) ? value.planId : undefined,
+    // Early v2 data called this field templateId.
+    planId: isNonEmptyString(value.planId)
+      ? value.planId
+      : isNonEmptyString(value.templateId)
+        ? value.templateId
+        : undefined,
     planName: isNonEmptyString(value.planName) ? value.planName : undefined,
     notes: typeof value.notes === 'string' ? value.notes : '',
     entries,

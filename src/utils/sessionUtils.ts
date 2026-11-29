@@ -1,6 +1,5 @@
 import {
   ExerciseDefinition,
-  ExerciseHistorySummary,
   LegacyWorkoutSession,
   PlanId,
   SessionEntry,
@@ -108,23 +107,9 @@ export const normalizeCompletedEntry = (entry: SessionEntry): SessionEntry | nul
   };
 };
 
-export const getBestWeight = (entry: SessionEntry) =>
-  Math.max(0, ...entry.sets.map((set) => set.weight ?? 0));
-
-export const getBestReps = (entry: SessionEntry) =>
-  Math.max(0, ...entry.sets.map((set) => set.reps ?? 0));
-
-export const getBestDuration = (entry: SessionEntry) =>
-  Math.max(0, ...entry.sets.map((set) => set.durationSec ?? set.reps ?? 0));
-
 export const getLastTrackedWeight = (entry: SessionEntry) => {
   const weightedSets = [...entry.sets].reverse().find((set) => (set.weight ?? 0) > 0);
   return weightedSets?.weight ?? entry.sets.find((set) => (set.weight ?? 0) > 0)?.weight ?? 0;
-};
-
-export const getLastTrackedDuration = (entry: SessionEntry) => {
-  const durationSet = [...entry.sets].reverse().find((set) => (set.durationSec ?? 0) > 0);
-  return durationSet?.durationSec ?? entry.sets.find((set) => (set.durationSec ?? 0) > 0)?.durationSec ?? 0;
 };
 
 export const getLastCompletedSessionForPlan = (
@@ -168,31 +153,6 @@ export const getLastCompletedEntryForPlan = (
 ): SessionEntry | undefined => {
   const lastPlanSession = getLastCompletedSessionForPlan(sessions, planId);
   return lastPlanSession?.entries.find((candidate) => candidate.exerciseId === exerciseId);
-};
-
-export const getExerciseHistorySummary = (
-  sessions: WorkoutSession[],
-  exerciseId: string
-): ExerciseHistorySummary | undefined => {
-  const entry = getLastCompletedEntry(sessions, exerciseId);
-  if (!entry) {
-    return undefined;
-  }
-
-  return {
-    exerciseId,
-    exerciseName: entry.exerciseName,
-    lastWeight: getBestWeight(entry),
-    lastReps: getBestReps(entry),
-    lastDurationSec: getBestDuration(entry),
-    lastCompletedAt: [...sessions]
-      .filter((session) => session.entries.some((candidate) => candidate.exerciseId === exerciseId))
-      .sort(
-        (left, right) =>
-          new Date(right.completedAt ?? right.startedAt).getTime() -
-          new Date(left.completedAt ?? left.startedAt).getTime()
-      )[0]?.completedAt,
-  };
 };
 
 export const legacySessionToV2 = (legacySession: LegacyWorkoutSession): WorkoutSession => {

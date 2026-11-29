@@ -4,7 +4,6 @@ import { APP_EVENTS, STORAGE_KEYS } from '../constants/storage';
 import { workoutPlans } from '../data/workoutPlans';
 import {
   ExerciseDefinition,
-  ExerciseHistorySummary,
   MovementGroup,
   PlanId,
   RepRange,
@@ -17,7 +16,6 @@ import {
   createEntryFromDefinition,
   createId,
   createSession,
-  getExerciseHistorySummary,
   getLastCompletedEntry,
   getLastCompletedEntryForPlan,
   getLastCompletedSessionForPlan,
@@ -92,12 +90,6 @@ interface WorkoutStoreActions {
   importCompletedSessions: (sessions: WorkoutSession[]) => void;
   importBackup: (backup: ParsedBackup) => ImportSummary;
   restoreFromBackup: (backup: ParsedBackup) => void;
-  getCompletedSessions: () => WorkoutSession[];
-  getExerciseDefinition: (exerciseId: string) => ExerciseDefinition | undefined;
-  getPlanById: (planId: string) => WorkoutPlan | undefined;
-  getRecentExercises: (limit?: number) => ExerciseDefinition[];
-  getLastCompletedEntry: (exerciseId: string) => SessionEntry | undefined;
-  getExerciseHistorySummary: (exerciseId: string) => ExerciseHistorySummary | undefined;
 }
 
 type WorkoutStore = WorkoutStoreState & WorkoutStoreActions;
@@ -677,39 +669,6 @@ export const useWorkoutStore = create<WorkoutStore>()(
             : state.exerciseLibrary,
         }));
       },
-
-      getCompletedSessions: () => get().completedSessions,
-
-      getExerciseDefinition: (exerciseId) =>
-        get().exerciseLibrary.find((exercise) => exercise.id === exerciseId),
-
-      getPlanById: (planId) => get().plans.find((plan) => plan.id === planId),
-
-      getRecentExercises: (limit = 6) => {
-        const ids = new Set<string>();
-        const recent: ExerciseDefinition[] = [];
-
-        get().completedSessions.forEach((session) => {
-          session.entries.forEach((entry) => {
-            if (!ids.has(entry.exerciseId)) {
-              ids.add(entry.exerciseId);
-              const definition = get().exerciseLibrary.find(
-                (exercise) => exercise.id === entry.exerciseId
-              );
-              if (definition) {
-                recent.push(definition);
-              }
-            }
-          });
-        });
-
-        return recent.slice(0, limit);
-      },
-
-      getLastCompletedEntry: (exerciseId) => getLastCompletedEntry(get().completedSessions, exerciseId),
-
-      getExerciseHistorySummary: (exerciseId) =>
-        getExerciseHistorySummary(get().completedSessions, exerciseId),
     }),
     {
       name: STORAGE_KEYS.workoutStore,

@@ -1,115 +1,60 @@
-# Silka v2 -- Raport z przeglądu kodu
+# Siłka — audyt (faza 1)
 
-**Data:** 2026-04-05
-**Zakres:** Cały refaktor v2 (19 zmienionych plików, ~2400 linii diff)
+**Data:** 2026-11-29 · **Wersja po naprawach:** 1.0.15
+**Zakres:** cały kod aplikacji, zależności, konfiguracja PWA/Vercel oraz analiza struktury prawdziwych eksportów danych (kilkadziesiąt sesji na osobę).
 
-## 1. Podsumowanie
+Ten raport zastępuje przegląd z 2026-04-05, który odnosił się do plików, których już nie ma.
 
-Silka v2 to stosunkowo dobrze zorganizowana aplikacja typu workout tracker, oparta na solidnym stosie (Vite + React + TypeScript + Zustand + Tailwind). Architektura jest czytelna, typy są dobrze zdefiniowane, a store Zustand pokrywa cały CRUD sesji treningowych. Główne problemy to: zduplikowane pliki stanowiące 100% martwego kodu (`SelectWorkout.tsx` i `Workout.tsx` to aliasy), wywoływanie metod store'a wewnątrz renderowania (grozi nieskończoną pętlą), brak walidacji danych importowych (potencjalne ryzyko crash), oraz niespójność stylistyczna między stronami (mieszanie `gray-*` i `stone-*` kolorów Tailwind).
+## Podsumowanie
 
-## 2. Krytyczne problemy
+**Krytycznych podatności nie było.** Aplikacja nie ma backendu, logowania ani sekretów, nie używa `dangerouslySetInnerHTML`, a React escapuje cały tekst. Jedyne dane z zewnątrz to pliki, które użytkownik sam importuje.
 
-### 2.1 Wywołanie `getLastCompletedEntry` i `getExerciseDefinition` w pętli renderowania
-- **Plik:** `src/pages/Session.tsx:120,154`
-- Metody pobierane ze store'a są wołane bezpośrednio w ciele renderowania wewnątrz `map()`. Przy złożonych interakcjach może to prowadzić do nadmiarowych re-renderów.
-- **Rekomendacja:** Przenieść logikę do `useMemo` lub dedykowanych selektorów.
+Realne ryzyko stanowiła **utrata danych treningowych**. Były też błędy, przez które aktualizacja wywracała otwartą aplikację, a daty i statystyki się nie zgadzały.
 
-### 2.2 Brak walidacji importowanego JSON -- crash przy nieprawidłowych danych
-- **Plik:** `src/pages/Import.tsx:73-79`
-- `JSON.parse` jest w try/catch, ale wynik trafia bezpośrednio do `importCompletedSessions` bez walidacji schematu. Zepsuty JSON z poprawnymi kluczami ale błędnym typem danych spowoduje crash.
-- **Rekomendacja:** Dodać walidację schematu (np. Zod) przed importem.
+## Bezpieczeństwo
 
-### 2.3 `endedAt` nie jest ustawiane w `completeActiveSession`
-- **Plik:** `src/store/index.ts:100-105`
-- Przy zamykaniu sesji ustawiane jest `completedAt`, ale NIE `endedAt`. Tymczasem `src/pages/History.tsx:38` używa `session.endedAt || session.startedAt` -- data zakończenia będzie pokazywana jako data rozpoczęcia.
-- **Rekomendacja:** Dodać `endedAt: new Date().toISOString()` w `completeActiveSession`.
+| # | Problem | Status |
+|---|---|---|
+| S1 | `npm audit`: 27 alertów (12 high). Do przeglądarki trafiał tylko `react-router`; jego CVE dotyczą trybów SSR/RSC, których aplikacja nie używa. Reszta to narzędzia buildu. | ✅ 0 alertów produkcyjnych. Zostały 4 „moderate” w `glob`/`minimatch` w `workbox-build`, uruchamiane tylko przy buildzie na własnych plikach. |
+| S2 | Narzędzia buildu w `dependencies`; `react`/`react-dom`/`workbox-*` niezadeklarowane. | ✅ |
+| S3 | Brak nagłówków bezpieczeństwa. | ✅ CSP (`script-src 'self'`), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options` w `vercel.json`. `vite preview` serwuje te same nagłówki. |
+| S4 | Płytka walidacja importu: zepsuty plik zapisywał się w localStorage i wywracał aplikację przy każdym starcie, a ekran błędu nie dawał wyjścia. | ✅ `utils/sanitize.ts` przy imporcie i przy wczytywaniu stanu. Ekran błędu pozwala pobrać kopię awaryjną. |
+| S5 | `.claude/settings.local.json` w repo. | ✅ usunięty z repo, dopisany do `.gitignore`. |
 
-### 2.4 `handleStart` nadpisuje aktywną sesję bez potwierdzenia
-- **Plik:** `src/pages/Home.tsx:31-34`
-- Kliknięcie "Zacznij nową sesję" bezwarunkowo nadpisuje `activeSession`. Użytkownik traci niezakończoną sesję bez ostrzeżenia.
-- **Rekomendacja:** Dodać dialog potwierdzenia gdy `activeSession !== null`.
+## Utrata danych
 
-## 3. Ważne problemy
+| # | Problem | Status |
+|---|---|---|
+| D1 | Usuwanie sesji i planu bez potwierdzenia i bez cofnięcia. | ✅ Okno potwierdzenia; w niebezpiecznych oknach fokus startuje na „Anuluj”. |
+| D2 | Eksport JSON zawierał tylko sesje, bez planów, własnych ćwiczeń i ustawień. W analizowanych danych większość używanych planów i ćwiczeń była własna. | ✅ Pełna kopia. Stare eksporty nadal się importują. |
+| D3 | Auto-backup w tym samym localStorage; „Odzyskaj” zastępowało dane bez pytania. | ✅ Potwierdzenie z datą i liczbą sesji, przypomnienie o eksporcie do pliku. |
+| D4 | Brak `navigator.storage.persist()` (Safari kasuje dane po 7 dniach bez wizyty). | ✅ Prośba o trwałe przechowywanie i status w Konfiguracji. |
+| D5 | Import nadpisywał lokalne sesje o tym samym id. | ✅ Wygrywa wersja lokalna, a duplikaty wykrywane są też po czasie rozpoczęcia. |
 
-### 3.1 Duplikacja logiki `recentExercises`
-- **Pliki:** `src/store/index.ts:257-276` vs `src/pages/Home.tsx:13-26`
-- Store definiuje `getRecentExercises`, ale `Home.tsx` reimplementuje identyczną logikę w `useMemo`. Zmiana algorytmu wymaga aktualizacji w dwóch miejscach.
+## Błędy
 
-### 3.2 `normalizePersistedSessions` -- niebezpieczne castowanie
-- **Plik:** `src/utils/sessionUtils.ts:188-211`
-- `session as WorkoutSession` i `session as LegacyWorkoutSession` bez rzeczywistej walidacji. Uszkodzone dane w localStorage mogą crashować aplikację.
+| # | Problem | Status |
+|---|---|---|
+| B1 | SW wywoływał `skipWaiting()` natychmiast przy `registerType: 'prompt'`: komunikat o aktualizacji się nie pokazywał, a po deployu otwarta aplikacja przy wejściu w Historię/Progres/Konfigurację pokazywała „Coś poszło nie tak”. Odtworzone w przeglądarce. | ✅ `SKIP_WAITING` z przycisku, sprawdzanie aktualizacji przy powrocie do aplikacji, przeładowanie na `vite:preloadError`, brak rewrite `/assets/*`. |
+| B2 | Wolumen doliczał sekundy planka jako kilogramy. | ✅ |
+| B3 | Progresja ćwiczeń na czas: „Następny target: 5sec”. | ✅ czas + 5 s |
+| B4 | Ćwiczenie usunięte z biblioteki znikało z widoku aktywnej sesji. | ✅ |
+| B5 | Wake Lock nie wracał po przełączeniu aplikacji. | ✅ |
+| B6 | Zawodne pobieranie pliku na Safari/iOS PWA. | ✅ |
+| B7 | CSV: import gubił sesje bez planu i zwijał różne ciężary w seriach jednego ćwiczenia do jednej wartości (dotyczyło to istotnej części prawdziwych danych). | ✅ |
+| B8 | 20–38% sesji w analizowanych danych zakończono godziny lub dni po treningu → zła data w Historii/na wykresach, bezsensowny czas trwania. | ✅ Data = początek treningu, czas do ostatniej serii (znacznik czasu przy serii), czas nieprawdopodobny pokazywany jako nieznany, ostrzeżenie przy długo otwartej sesji. |
+| B9 | Progres pokazywał tylko ćwiczenia z biblioteki. | ✅ Lista z historii. |
+| B10 | Sesja z usuniętego planu pokazywała surowe `Plan plan_17…`. | ✅ Nazwa planu zapisana w sesji / „Usunięty plan”. |
 
-### 3.3 Hardcoded tekst "plank" dla ćwiczeń czasowych
-- **Plik:** `src/components/ExerciseLogger.tsx:43-44`
-- Dla każdego ćwiczenia typu `time` wyświetla się "plank". Przy nowych ćwiczeniach czasowych będzie to błędne.
+## Jakość
 
-### 3.4 Brak obsługi błędów w CSV parse
-- **Plik:** `src/pages/Import.tsx:89-121`
-- `Papa.parse` callback nie sprawdza `results.errors`. Błędny CSV zostanie cicho zaimportowany z częściowymi danymi.
+- Dodane testy jednostkowe (Vitest) dla logiki danych, w CI. Importy formatów z poprzednich wersji sprawdzane na plikach w `src/__fixtures__/`.
+- Usunięty martwy kod: aliasy typów, nieużywane gettery store'a, stare helpery migracji, resztki push-backendu.
+- Auto-backup porównuje referencje zamiast serializować cały stan przy każdym naciśnięciu klawisza.
 
-### 3.5 `label` bez `htmlFor` / `id` na select
-- **Plik:** `src/pages/Dashboard.tsx:83-84`
-- Naruszona dostępność -- screen reader nie połączy etykiety z kontrolką.
+## Znane ograniczenia (poza fazą 1)
 
-### 3.6 Brak potwierdzenia przy usuwaniu sesji
-- **Plik:** `src/pages/History.tsx:51`
-- Kliknięcie kosza natychmiast usuwa sesję bez potwierdzenia.
-
-### 3.7 Duplikacja kodu migracji legacy sesji
-- **Pliki:** `src/data/workoutPlans.ts:78-122` (`migrateLegacySession`) vs `src/utils/sessionUtils.ts:125-181` (`legacySessionToV2`)
-- Dwie niemal identyczne funkcje. `migrateLegacySession` w `workoutPlans.ts` nie jest nigdzie importowana.
-
-## 4. Drobne uwagi
-
-| Problem | Lokalizacja |
-|---------|-------------|
-| Niespójność kolorów Tailwind (`gray-*` vs `stone-*`) | Home.tsx, Session.tsx vs History.tsx, Dashboard.tsx |
-| Niespójność border-radius (`rounded-2xl` vs `rounded-[2rem]`) | j.w. |
-| Sztuczny delay 500ms w `handleLoadSample` | `src/pages/Home.tsx:38` |
-| Aliasy typów bez wartości dodanej (`ExerciseLibraryItem`, `SetEntry`, `Session`) | `src/types/index.ts:22,40,66` |
-| Brak 404/catch-all route | `src/App.tsx` |
-| Brak `aria-label` na inputach numerycznych | `src/components/ExerciseLogger.tsx:23-39` |
-| `downloadBlob` -- brak `appendChild` przed `click()` (problem w Safari) | `src/pages/Import.tsx:8-16` |
-
-## 5. Martwy kod
-
-| Plik | Opis |
-|------|------|
-| `src/pages/SelectWorkout.tsx` | Re-eksportuje `Home` -- nie jest importowany, brak route |
-| `src/pages/Workout.tsx` | Re-eksportuje `Session` -- nie jest importowany, brak route |
-| `src/data/workoutPlans.ts:78-122` | `migrateLegacySession` -- duplikuje `legacySessionToV2`, nie jest importowana |
-| `src/utils/id.ts` | Re-eksportuje `createId` z `sessionUtils`, nieużywany |
-| `src/types/index.ts:22` | `ExerciseLibraryItem` -- alias nieużywany |
-| `src/types/index.ts:40` | `SetEntry` -- alias nieużywany |
-| `src/types/index.ts:77-84` | `ExercisePerformanceSummary` -- interfejs nieużywany |
-| `src/types/index.ts:86-90` | `ExerciseHistoryPoint` -- interfejs nieużywany |
-| `src/store/index.ts:252-253` | `getCompletedSessions` -- redundantna metoda |
-| `src/store/index.ts:257-276` | `getRecentExercises` -- nieużywana (Home.tsx reimplementuje) |
-
-## 6. Architektura
-
-**Mocne strony:**
-- Jasny podział na warstwy: typy, utils, data, store, komponenty, strony
-- Zustand z `persist` middleware -- stan przetrwa odświeżenie przeglądarki
-- Immutable updates w store -- każdy `set()` tworzy nowe obiekty
-- Migracja legacy danych dobrze przemyślana
-- Selektory Zustand są atomowe -- minimalizuje re-rendery
-
-**Słabe strony:**
-- Mieszanie "getterów" (metod zwracających wartość) z akcjami w jednym interfejsie store'a. Gettery jak `getExerciseDefinition`, `getLastCompletedEntry` powinny być osobnymi selektorami/hookami
-- Brak warstwy walidacji danych wejściowych (import JSON/CSV)
-- `workoutPlans.ts` pełni podwójną rolę -- deklaracja danych + logika tworzenia sesji
-- Brak 404 route
-- `sampleData.ts` importuje `createId` z `sessionUtils` -- architektonicznie wątpliwa zależność data -> utils
-
-## 7. Rekomendacje (priorytet malejący)
-
-1. **Naprawić `endedAt` w `completeActiveSession`** (`src/store/index.ts:100-105`) -- jednolinijkowa poprawka z natychmiastowym efektem na wyświetlanie dat w historii.
-
-2. **Dodać walidację danych przy imporcie** (`src/pages/Import.tsx`) -- zaimportowanie zepsutego JSON crashuje aplikację. Minimalne podejście: sprawdzić że `completedSessions` jest tablicą obiektów z wymaganymi polami.
-
-3. **Wynieść gettery ze store'a do selektorów/hooków** -- `getExerciseDefinition`, `getLastCompletedEntry`, `getRecentExercises` powinny być custom hookami. Eliminuje ryzyko nieskończonej pętli i jest idiomatyczne dla Zustand.
-
-4. **Usunąć martwy kod** -- `SelectWorkout.tsx`, `Workout.tsx`, `migrateLegacySession` w `workoutPlans.ts`, nieużywane typy, `id.ts`.
-
-5. **Ujednolicić styl wizualny** -- wybrać jedną paletę kolorów (`gray-*` albo `stone-*`) i jeden system zaokrągleń.
+- **Powiadomienie timera w tle** zależy od `setTimeout` na stronie. Gdy telefon uśpi PWA, przychodzi późno albo wcale. Niezawodna wersja wymaga serwera push.
+- **Brak synchronizacji między urządzeniami.** Dane każdej osoby żyją tylko na jej telefonie.
+- localStorage ma limit ~5 MB. Przy typowym tempie logowania to lata, ale docelowo IndexedDB.
+- Eksporty JSON sprzed 1.0.15 nie zawierają planów ani własnych ćwiczeń. Po aktualizacji warto zrobić nową „Pełną kopię (JSON)”.
