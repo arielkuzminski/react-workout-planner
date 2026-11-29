@@ -234,34 +234,3 @@ export const legacySessionToV2 = (legacySession: LegacyWorkoutSession): WorkoutS
     }),
   };
 };
-
-export const normalizePersistedSessions = (sessions: unknown): WorkoutSession[] => {
-  if (!Array.isArray(sessions)) {
-    return [];
-  }
-
-  return sessions.map((session) => {
-    if (session && typeof session === 'object' && 'entries' in session) {
-      const typed = session as WorkoutSession;
-      return {
-        ...typed,
-        notes: typed.notes || '',
-        entries: (typed.entries ?? []).map((entry) => ({
-          ...entry,
-          exerciseNameSnapshot: entry.exerciseNameSnapshot || entry.exerciseName,
-          notes: entry.notes || '',
-          sets: (entry.sets ?? []).map((setEntry) => ({
-            ...setEntry,
-            completed:
-              setEntry.completed ??
-              ((entry.exerciseType === 'time'
-                ? (setEntry.durationSec ?? 0)
-                : (setEntry.reps ?? 0)) > 0),
-          })),
-        })),
-      };
-    }
-
-    return legacySessionToV2(session as LegacyWorkoutSession);
-  });
-};

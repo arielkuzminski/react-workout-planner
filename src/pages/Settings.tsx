@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Papa from 'papaparse';
-import { ChevronRight, ClipboardList, Download, Dumbbell, Loader, PlayCircle, RefreshCw, Upload } from 'lucide-react';
+import { ChevronRight, ClipboardList, Download, Dumbbell, Loader, PlayCircle, RefreshCw, ShieldCheck, Upload } from 'lucide-react';
+import AppDialog from '../components/AppDialog';
 import NumberField from '../components/NumberField';
 import PwaInstallCard from '../components/PwaInstallCard';
 import ThemeSwitcher from '../components/ThemeSwitcher';
@@ -10,7 +11,13 @@ import { useWorkoutStore } from '../store';
 import { useBackupStore } from '../store/backupStore';
 import { usePreferencesStore } from '../store/preferencesStore';
 import { LegacyWorkoutSession, PlanId } from '../types';
-import { createExportPayload, parseImportedCompletedSessions, readAutoBackupSnapshot } from '../utils/backup';
+import {
+  applyBackupPreferences,
+  createBackupPayloadFromStores,
+  readAutoBackupSnapshot,
+} from '../utils/autoBackup';
+import { ImportSummary, ParsedBackup, parseBackup } from '../utils/backup';
+import { downloadTextFile } from '../utils/download';
 import { isIosDevice, isStandaloneMode } from '../utils/pwa';
 import {
   getRestTimerNotificationPermission,
@@ -19,25 +26,51 @@ import {
   requiresInstalledPwaForReliableNotifications,
 } from '../utils/restTimerAlerts';
 import { createId, legacySessionToV2 } from '../utils/sessionUtils';
+import {
+  StoragePersistence,
+  getStoragePersistence,
+  requestStoragePersistence,
+} from '../utils/storagePersistence';
 
-const downloadBlob = (filename: string, content: string, mimeType: string) => {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+const EXPORT_REMINDER_DAYS = 14;
+
+type Message = { text: string; tone: 'success' | 'error' };
+
+const formatDateTime = (value: string) => new Date(value).toLocaleString('pl-PL');
+
+const describeImport = (summary: ImportSummary) => {
+  const parts = [`nowe sesje: ${summary.sessionsAdded}`];
+  if (summary.sessionsDuplicate > 0) {
+    parts.push(`już istniejące (bez zmian): ${summary.sessionsDuplicate}`);
+  }
+  if (summary.plansAdded > 0) {
+    parts.push(`nowe plany: ${summary.plansAdded}`);
+  }
+  if (summary.exercisesAdded > 0) {
+    parts.push(`nowe ćwiczenia: ${summary.exercisesAdded}`);
+  }
+  if (summary.sessionsSkipped > 0) {
+    parts.push(`pominięte (uszkodzone): ${summary.sessionsSkipped}`);
+  }
+  return `Import zakończony — ${parts.join(', ')}.`;
 };
+
+const hasImportableData = (backup: ParsedBackup) =>
+  backup.completedSessions.length > 0 ||
+  (backup.plans ?? []).some((plan) => plan.source === 'custom') ||
+  (backup.exerciseLibrary ?? []).some((exercise) => exercise.source === 'custom');
 
 export default function Settings() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const completedSessions = useWorkoutStore((state) => state.completedSessions);
   const importCompletedSessions = useWorkoutStore((state) => state.importCompletedSessions);
+  const importBackup = useWorkoutStore((state) => state.importBackup);
   const restoreFromBackup = useWorkoutStore((state) => state.restoreFromBackup);
   const backupEnabled = useBackupStore((state) => state.enabled);
   const lastBackupAt = useBackupStore((state) => state.lastBackupAt);
+  const lastFileExportAt = useBackupStore((state) => state.lastFileExportAt);
   const setBackupEnabled = useBackupStore((state) => state.setEnabled);
+  const setLastFileExportAt = useBackupStore((state) => state.setLastFileExportAt);
   const restTimerSeconds = usePreferencesStore((state) => state.restTimerSeconds);
   const restTimerSoundEnabled = usePreferencesStore((state) => state.restTimerSoundEnabled);
   const restTimerVibrationEnabled = usePreferencesStore((state) => state.restTimerVibrationEnabled);
@@ -50,8 +83,11 @@ export default function Settings() {
   const setRestTimerNotificationsEnabled = usePreferencesStore((state) => state.setRestTimerNotificationsEnabled);
   const setRestTimerNotificationPermission = usePreferencesStore((state) => state.setRestTimerNotificationPermission);
   const setWeightIncrementKg = usePreferencesStore((state) => state.setWeightIncrementKg);
-  const [message, setMessage] = useState('');
+  const [message, setMessageState] = useState<Message | null>(null);
   const [isLoadingSample, setIsLoadingSample] = useState(false);
+  const [restoreCandidate, setRestoreCandidate] = useState<ParsedBackup | null>(null);
+  const [storagePersistence, setStoragePersistence] = useState<StoragePersistence | null>(null);
+  const [mountedAt] = useState(() => Date.now());
   const notificationSupported = isRestTimerNotificationSupported();
   const iosDevice = isIosDevice();
   const standaloneMode = isStandaloneMode();
@@ -59,6 +95,35 @@ export default function Settings() {
   useEffect(() => {
     setRestTimerNotificationPermission(getRestTimerNotificationPermission());
   }, [setRestTimerNotificationPermission]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getStoragePersistence().then((status) => {
+      if (!cancelled) {
+        setStoragePersistence(status);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setMessage = (text: string, tone: Message['tone'] = 'success') => {
+    setMessageState(text ? { text, tone } : null);
+  };
+
+  const exportIsStale =
+    completedSessions.length > 0 &&
+    (!lastFileExportAt ||
+      mountedAt - new Date(lastFileExportAt).getTime() > EXPORT_REMINDER_DAYS * 24 * 60 * 60 * 1000);
+
+  const handleRequestPersistence = async () => {
+    const status = await requestStoragePersistence();
+    setStoragePersistence(status);
+    if (status === 'not-persisted') {
+      setMessage('Przeglądarka odmówiła trwałego przechowywania. Regularny eksport do pliku jest tym ważniejszy.', 'error');
+    }
+  };
 
   const handleLoadSample = async () => {
     setMessage('');
@@ -69,13 +134,23 @@ export default function Settings() {
     setMessage('Załadowano przykładowe sesje.');
   };
 
-  const handleExportJson = () => {
-    downloadBlob(
-      `silka-export-${new Date().toISOString().slice(0, 10)}.json`,
-      JSON.stringify(createExportPayload(completedSessions), null, 2),
+  const handleExportJson = async () => {
+    const payload = createBackupPayloadFromStores();
+    const result = await downloadTextFile(
+      `silka-kopia-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(payload, null, 2),
       'application/json'
     );
-    setMessage('Wyeksportowano JSON backup.');
+    if (result === 'cancelled') {
+      return;
+    }
+
+    setLastFileExportAt(payload.exportedAt);
+    const customPlans = payload.plans.filter((plan) => plan.source === 'custom').length;
+    const customExercises = payload.exerciseLibrary.filter((exercise) => exercise.source === 'custom').length;
+    setMessage(
+      `Wyeksportowano pełną kopię — sesje: ${payload.completedSessions.length}, własne plany: ${customPlans}, własne ćwiczenia: ${customExercises}, ustawienia.`
+    );
   };
 
   const handleExportCsv = () => {
@@ -91,12 +166,12 @@ export default function Settings() {
       )
     );
 
-    downloadBlob(
+    void downloadTextFile(
       `silka-export-${new Date().toISOString().slice(0, 10)}.csv`,
       Papa.unparse(rows),
       'text/csv'
     );
-    setMessage('Wyeksportowano CSV backup.');
+    setMessage('Wyeksportowano CSV (do analizy w arkuszu — pełną kopię zapisuje eksport JSON).');
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -107,7 +182,7 @@ export default function Settings() {
 
     const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
     if (file.size > MAX_FILE_SIZE) {
-      setMessage('Plik jest za duży (maks. 10 MB).');
+      setMessage('Plik jest za duży (maks. 10 MB).', 'error');
       return;
     }
 
@@ -116,27 +191,38 @@ export default function Settings() {
     if (file.name.endsWith('.json')) {
       const reader = new FileReader();
       reader.onerror = () => {
-        setMessage('Nie udało się odczytać pliku.');
+        setMessage('Nie udało się odczytać pliku.', 'error');
       };
       reader.onload = (loadEvent) => {
+        let parsed: unknown;
         try {
-          const parsed = JSON.parse(String(loadEvent.target?.result || '{}'));
-          const normalizedSessions = parseImportedCompletedSessions(parsed);
-          if (normalizedSessions) {
-            importCompletedSessions(normalizedSessions);
-          } else {
-            const sessions = (Array.isArray(parsed) ? parsed : parsed.sessions || []) as LegacyWorkoutSession[];
-            if (sessions.length === 0) {
-              setMessage('Plik JSON nie zawiera sesji do importu.');
-              return;
-            }
-            importCompletedSessions(sessions.map((session) => legacySessionToV2(session)));
-          }
-
-          setMessage('Zaimportowano dane z JSON.');
+          parsed = JSON.parse(String(loadEvent.target?.result || ''));
         } catch {
-          setMessage('Błąd importu: plik JSON ma nieprawidłowy format.');
+          setMessage('Błąd importu: plik nie jest poprawnym plikiem JSON.', 'error');
+          return;
         }
+
+        const backup = parseBackup(parsed);
+        if (!backup) {
+          setMessage('Błąd importu: ten plik nie wygląda na kopię danych Siłki.', 'error');
+          return;
+        }
+
+        if (!hasImportableData(backup)) {
+          setMessage(
+            backup.skippedSessions > 0
+              ? `Plik nie zawiera poprawnych danych do importu (uszkodzone sesje: ${backup.skippedSessions}).`
+              : 'Plik nie zawiera sesji, planów ani ćwiczeń do importu.',
+            'error'
+          );
+          return;
+        }
+
+        const summary = importBackup(backup);
+        if (backup.format === 'full' || backup.format === 'emergency') {
+          applyBackupPreferences(backup.preferences);
+        }
+        setMessage(describeImport(summary));
       };
       reader.readAsText(file);
     } else {
@@ -183,7 +269,7 @@ export default function Settings() {
           });
 
           if (sessionsMap.size === 0) {
-            setMessage('Plik CSV nie zawiera prawidłowych danych.');
+            setMessage('Plik CSV nie zawiera prawidłowych danych.', 'error');
             return;
           }
 
@@ -203,14 +289,24 @@ export default function Settings() {
   const handleRestoreFromAutoBackup = () => {
     const snapshot = readAutoBackupSnapshot();
     if (!snapshot) {
-      setMessage('Brak poprawnego automatycznego backupu do odzyskania.');
+      setMessage('Brak poprawnego automatycznego backupu do odzyskania.', 'error');
       return;
     }
 
-    restoreFromBackup(snapshot);
-    if (snapshot.backupSettings) {
-      setBackupEnabled(snapshot.backupSettings.enabled);
+    setRestoreCandidate(snapshot);
+  };
+
+  const handleConfirmRestore = () => {
+    if (!restoreCandidate) {
+      return;
     }
+
+    restoreFromBackup(restoreCandidate);
+    if (restoreCandidate.backupEnabled !== undefined) {
+      setBackupEnabled(restoreCandidate.backupEnabled);
+    }
+    applyBackupPreferences(restoreCandidate.preferences);
+    setRestoreCandidate(null);
     setMessage('Przywrócono dane z automatycznego backupu.');
   };
 
@@ -436,6 +532,49 @@ export default function Settings() {
           <p className="mt-1 text-text-secondary">Local-first znaczy, że backup musi być prosty i szybki.</p>
         </div>
 
+        <div
+          className={`rounded-[2rem] border p-4 sm:p-5 shadow-sm ${
+            exportIsStale ? 'border-warning-border bg-warning-soft' : 'border-border bg-surface-card'
+          }`}
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="rounded-2xl bg-brand p-3 text-text-inverted shadow-sm">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div className="space-y-2">
+                <h4 className="text-lg font-semibold text-text-primary">Ochrona danych</h4>
+                <p className="text-sm text-text-secondary">
+                  {storagePersistence === 'persisted'
+                    ? 'Przeglądarka nie usunie danych Siłki automatycznie.'
+                    : storagePersistence === 'not-persisted'
+                      ? 'Przeglądarka może usunąć dane przy braku miejsca lub po dłuższym nieużywaniu (Safari: 7 dni bez wizyty, chyba że Siłka jest na ekranie głównym).'
+                      : storagePersistence === 'unsupported'
+                        ? 'Ta przeglądarka nie pozwala sprawdzić, czy dane są chronione przed usunięciem.'
+                        : 'Sprawdzanie ochrony danych...'}
+                </p>
+                <p className={`text-sm ${exportIsStale ? 'font-semibold text-warning-text' : 'text-text-secondary'}`}>
+                  {lastFileExportAt
+                    ? `Ostatni eksport do pliku: ${formatDateTime(lastFileExportAt)}.`
+                    : 'Dane nie były jeszcze eksportowane do pliku.'}
+                  {exportIsStale &&
+                    ` Zrób eksport JSON co najmniej raz na ${EXPORT_REMINDER_DAYS} dni — kopia w pliku to jedyna ochrona przed wyczyszczeniem danych przeglądarki lub zmianą telefonu.`}
+                </p>
+              </div>
+            </div>
+            {storagePersistence === 'not-persisted' && (
+              <button
+                type="button"
+                onClick={() => void handleRequestPersistence()}
+                className="inline-flex w-full lg:w-auto shrink-0 items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3 font-semibold text-text-inverted transition-colors hover:bg-brand-hover active:bg-brand-active focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Chroń dane
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="rounded-[2rem] border border-border bg-surface-card p-4 sm:p-5 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -444,7 +583,8 @@ export default function Settings() {
                 Zapisuje pełny snapshot aplikacji w tej przeglądarce po zmianach danych treningowych.
               </p>
               <p className="mt-2 text-xs text-text-tertiary">
-                Zakres: aktywna sesja, historia, plany i ustawienia backupu.
+                Zakres: aktywna sesja, historia, plany, ćwiczenia i ustawienia. Kopia leży w tej samej
+                przeglądarce, więc nie zastąpi eksportu do pliku.
               </p>
             </div>
             <label className="inline-flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-medium text-text-primary">
@@ -477,13 +617,16 @@ export default function Settings() {
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-[2rem] border border-border bg-surface-card p-4 sm:p-5 shadow-sm">
             <h4 className="text-lg font-semibold text-text-primary">Eksport</h4>
+            <p className="mt-1 text-sm text-text-secondary">
+              JSON zawiera wszystko: historię, własne plany, własne ćwiczenia i ustawienia. CSV służy do analizy w arkuszu.
+            </p>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <button
-                onClick={handleExportJson}
+                onClick={() => void handleExportJson()}
                 className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-2xl bg-btn-dark px-4 py-3 font-semibold text-text-inverted transition-colors hover:bg-btn-dark-hover active:bg-btn-dark-active focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-offset-2 focus-visible:outline-none"
               >
                 <Download className="h-4 w-4" />
-                Export JSON
+                Pełna kopia (JSON)
               </button>
               <button
                 onClick={handleExportCsv}
@@ -512,17 +655,41 @@ export default function Settings() {
               className="hidden"
             />
             <p className="mt-3 text-sm text-text-secondary">
-              Obsługiwane: v2 JSON, legacy JSON, legacy CSV.
+              Obsługiwane: pełna kopia JSON, starsze eksporty JSON, kopia awaryjna, CSV. Import tylko dodaje
+              brakujące dane — niczego nie nadpisuje.
             </p>
           </div>
         </div>
       </section>
 
       {message && (
-        <div className="rounded-[2rem] border border-success-border bg-success-soft px-4 py-4 text-sm font-medium text-success-text break-words sm:px-5">
-          {message}
+        <div
+          role="status"
+          className={`rounded-[2rem] border px-4 py-4 text-sm font-medium break-words sm:px-5 ${
+            message.tone === 'error'
+              ? 'border-danger-border bg-danger-soft text-danger-text'
+              : 'border-success-border bg-success-soft text-success-text'
+          }`}
+        >
+          {message.text}
         </div>
       )}
+
+      <AppDialog
+        open={restoreCandidate !== null}
+        variant="warning"
+        confirmTone="danger"
+        title="Przywrócić dane z backupu?"
+        description={
+          restoreCandidate
+            ? `Kopia${restoreCandidate.exportedAt ? ` z ${formatDateTime(restoreCandidate.exportedAt)}` : ''} zastąpi obecne dane. Sesje w kopii: ${restoreCandidate.completedSessions.length}, sesje teraz: ${completedSessions.length}. Dane, których nie ma w kopii, zostaną utracone.`
+            : undefined
+        }
+        confirmLabel="Przywróć"
+        cancelLabel="Anuluj"
+        onConfirm={handleConfirmRestore}
+        onClose={() => setRestoreCandidate(null)}
+      />
     </div>
   );
 }

@@ -21,6 +21,7 @@ export default function History() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedPlanName, setSavedPlanName] = useState<string | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [sessionPendingDelete, setSessionPendingDelete] = useState<WorkoutSession | null>(null);
 
   const editingSession = editingSessionId
     ? completedSessions.find((session) => session.id === editingSessionId) ?? null
@@ -161,7 +162,7 @@ export default function History() {
                   </button>
                 )}
                 <button
-                  onClick={() => deleteCompletedSession(session.id)}
+                  onClick={() => setSessionPendingDelete(session)}
                   className="rounded-xl p-2 text-text-tertiary transition-colors hover:bg-danger-soft hover:text-danger-text active:bg-danger-hover-bg cursor-pointer focus-visible:ring-2 focus-visible:ring-danger-ring focus-visible:outline-none"
                   aria-label="Usuń sesję"
                 >
@@ -256,6 +257,31 @@ export default function History() {
           )}
         </div>
       </AppDialog>
+
+      <AppDialog
+        open={sessionPendingDelete !== null}
+        variant="danger"
+        confirmTone="danger"
+        title="Usunąć sesję?"
+        description={
+          sessionPendingDelete
+            ? `Sesja „${getPlanLabelBySession(plans, sessionPendingDelete, 'Freestyle session')}” z ${format(
+                new Date(sessionPendingDelete.endedAt || sessionPendingDelete.completedAt || sessionPendingDelete.startedAt),
+                'd MMM yyyy, HH:mm',
+                { locale: pl },
+              )} zostanie trwale usunięta z historii. Tej operacji nie da się cofnąć.`
+            : undefined
+        }
+        confirmLabel="Usuń sesję"
+        cancelLabel="Anuluj"
+        onConfirm={() => {
+          if (sessionPendingDelete) {
+            deleteCompletedSession(sessionPendingDelete.id);
+          }
+          setSessionPendingDelete(null);
+        }}
+        onClose={() => setSessionPendingDelete(null)}
+      />
 
       <AppDialog
         open={savedPlanName !== null}

@@ -3,7 +3,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
 import { STORAGE_KEYS } from './constants/storage'
+import { useWorkoutStore } from './store'
 import { initializeAutoBackup } from './utils/autoBackup'
+import { requestStoragePersistence } from './utils/storagePersistence'
 
 // Synchronous theme init - prevents flash of wrong theme
 try {
@@ -25,6 +27,12 @@ try {
 }
 
 initializeAutoBackup();
+
+// Ask the browser to keep our data (e.g. Safari evicts site data after 7 days
+// without a visit). Only once there is something worth protecting.
+if (useWorkoutStore.getState().completedSessions.length > 0) {
+  void requestStoragePersistence();
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

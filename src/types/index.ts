@@ -117,6 +117,7 @@ export interface ExportPayload {
 export interface BackupSettings {
   enabled: boolean;
   lastBackupAt?: string;
+  lastFileExportAt?: string;
 }
 
 export interface UserPreferences {
@@ -128,9 +129,20 @@ export interface UserPreferences {
   weightIncrementKg: number;
 }
 
-export interface AutoBackupPayload extends ExportPayload {
+export type BackupPreferences = Pick<
+  UserPreferences,
+  | 'restTimerSeconds'
+  | 'restTimerSoundEnabled'
+  | 'restTimerVibrationEnabled'
+  | 'restTimerNotificationsEnabled'
+  | 'weightIncrementKg'
+>;
+
+/** Full snapshot: used both for the local auto-backup and for the exported JSON file. */
+export interface BackupPayload extends ExportPayload {
   plans: WorkoutPlan[];
-  exerciseLibrary?: ExerciseDefinition[];
+  exerciseLibrary: ExerciseDefinition[];
+  preferences?: BackupPreferences;
   backupSettings?: Pick<BackupSettings, 'enabled'>;
 }
 

@@ -1,5 +1,7 @@
 import { Component, type ReactNode } from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Download, RefreshCw, RotateCcw } from 'lucide-react';
+import { createEmergencyDump } from '../utils/backup';
+import { downloadTextFile } from '../utils/download';
 
 interface Props {
   children: ReactNode;
@@ -21,6 +23,20 @@ export default class ErrorBoundary extends Component<Props, State> {
     this.setState({ hasError: false, error: null });
   };
 
+  handleDownloadData = () => {
+    let content: string;
+    try {
+      content = JSON.stringify(createEmergencyDump(localStorage), null, 2);
+    } catch {
+      content = JSON.stringify({ kind: 'silka-emergency-dump', exportedAt: new Date().toISOString(), rawStorage: {} });
+    }
+    void downloadTextFile(`silka-kopia-awaryjna-${new Date().toISOString().slice(0, 10)}.json`, content, 'application/json');
+  };
+
+  handleReload = () => {
+    window.location.reload();
+  };
+
   render() {
     if (!this.state.hasError) {
       return this.props.children;
@@ -34,15 +50,34 @@ export default class ErrorBoundary extends Component<Props, State> {
           </div>
           <h1 className="text-xl font-bold text-text-primary">Coś poszło nie tak</h1>
           <p className="text-sm text-text-secondary">
-            Wystąpił nieoczekiwany błąd. Twoje dane treningowe są bezpieczne w pamięci przeglądarki.
+            Wystąpił nieoczekiwany błąd. Twoje dane treningowe nadal są w pamięci przeglądarki.
+            Na wszelki wypadek pobierz ich kopię — możesz ją potem zaimportować w Konfiguracji.
           </p>
-          <button
-            onClick={this.handleReset}
-            className="inline-flex items-center gap-2 rounded-2xl bg-brand px-5 py-3 font-semibold text-text-inverted transition-colors hover:bg-brand-hover active:bg-brand-active"
-          >
-            <RotateCcw className="w-4 h-4" />
-            Spróbuj ponownie
-          </button>
+          <div className="flex flex-col items-center gap-2">
+            <button
+              onClick={this.handleDownloadData}
+              className="inline-flex items-center gap-2 rounded-2xl bg-brand px-5 py-3 font-semibold text-text-inverted transition-colors hover:bg-brand-hover active:bg-brand-active"
+            >
+              <Download className="w-4 h-4" />
+              Pobierz kopię danych
+            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={this.handleReset}
+                className="inline-flex items-center gap-2 rounded-2xl bg-surface-raised px-4 py-3 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-inset"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Spróbuj ponownie
+              </button>
+              <button
+                onClick={this.handleReload}
+                className="inline-flex items-center gap-2 rounded-2xl bg-surface-raised px-4 py-3 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-inset"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Przeładuj
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     );

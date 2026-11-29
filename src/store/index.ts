@@ -3,7 +3,6 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { APP_EVENTS, STORAGE_KEYS } from '../constants/storage';
 import { workoutPlans } from '../data/workoutPlans';
 import {
-  AutoBackupPayload,
   ExerciseDefinition,
   ExerciseHistorySummary,
   MovementGroup,
@@ -24,8 +23,16 @@ import {
   getLastCompletedSessionForPlan,
   getLastTrackedWeight,
   normalizeCompletedEntry,
-  normalizePersistedSessions,
 } from '../utils/sessionUtils';
+import {
+  ImportSummary,
+  ParsedBackup,
+  mergeBackupIntoState,
+  mergeSessionsLocalFirst,
+  parseBackup,
+  sortSessionsNewestFirst,
+} from '../utils/backup';
+import { sanitizePersistedWorkoutState } from '../utils/sanitize';
 import {
   createCustomPlanRecord,
   mergePlansWithSeeds,
@@ -82,7 +89,8 @@ interface WorkoutStoreActions {
   deleteCompletedSession: (sessionId: string) => void;
   updateCompletedSession: (sessionId: string, entries: SessionEntry[]) => void;
   importCompletedSessions: (sessions: WorkoutSession[]) => void;
-  restoreFromBackup: (payload: AutoBackupPayload) => boolean;
+  importBackup: (backup: ParsedBackup) => ImportSummary;
+  restoreFromBackup: (backup: ParsedBackup) => void;
   getCompletedSessions: () => WorkoutSession[];
   getExerciseDefinition: (exerciseId: string) => ExerciseDefinition | undefined;
   getPlanById: (planId: string) => WorkoutPlan | undefined;
@@ -648,38 +656,37 @@ export const useWorkoutStore = create<WorkoutStore>()(
       },
 
       importCompletedSessions: (sessions) => {
-        set((state) => {
-          const merged = dedupeCompleted([
-            ...sessions.filter((session) => session.status === 'completed'),
-            ...state.completedSessions,
-          ]);
-          merged.sort((a, b) =>
-            new Date(b.completedAt ?? b.startedAt).getTime() -
-            new Date(a.completedAt ?? a.startedAt).getTime(),
-          );
-          return { completedSessions: merged };
-        });
+        set((state) => ({
+          completedSessions: mergeSessionsLocalFirst(
+            state.completedSessions,
+            sessions.filter((session) => session.status === 'completed'),
+          ).sessions,
+        }));
       },
 
-      restoreFromBackup: (payload) => {
-        const completedSessions = dedupeCompleted(
-          payload.completedSessions.filter((session) => session.status === 'completed')
+      importBackup: (backup) => {
+        const { state, summary } = mergeBackupIntoState(
+          {
+            completedSessions: get().completedSessions,
+            plans: get().plans,
+            exerciseLibrary: get().exerciseLibrary,
+          },
+          backup,
         );
-        completedSessions.sort((a, b) =>
-          new Date(b.completedAt ?? b.startedAt).getTime() -
-          new Date(a.completedAt ?? a.startedAt).getTime(),
-        );
+        set(state);
+        return summary;
+      },
 
+      // Replaces local data with the snapshot (auto-backup restore). The UI asks for confirmation first.
+      restoreFromBackup: (backup) => {
         set((state) => ({
-          activeSession: payload.activeSession ?? null,
-          completedSessions,
-          plans: mergePlansWithSeeds(payload.plans),
-          exerciseLibrary: payload.exerciseLibrary
-            ? mergeExerciseLibraryWithSeeds(payload.exerciseLibrary)
+          activeSession: backup.activeSession,
+          completedSessions: sortSessionsNewestFirst(dedupeCompleted(backup.completedSessions)),
+          plans: backup.plans ? mergePlansWithSeeds(backup.plans) : state.plans,
+          exerciseLibrary: backup.exerciseLibrary
+            ? mergeExerciseLibraryWithSeeds(backup.exerciseLibrary)
             : state.exerciseLibrary,
         }));
-
-        return true;
       },
 
       getCompletedSessions: () => get().completedSessions,
@@ -751,11 +758,19 @@ export const useWorkoutStore = create<WorkoutStore>()(
         return {
           schemaVersion: 5,
           activeSession: persisted.activeSession ?? null,
-          completedSessions: persisted.completedSessions ?? normalizePersistedSessions(persisted.sessions),
+          completedSessions:
+            persisted.completedSessions ??
+            (Array.isArray(persisted.sessions) ? parseBackup(persisted.sessions)?.completedSessions ?? [] : []),
           exerciseLibrary: mergeExerciseLibraryWithSeeds(persisted.exerciseLibrary),
           plans: mergePlansWithSeeds(persisted.plans ?? persisted.legacyTemplates),
         };
       },
+      // Repair whatever is stored before it reaches the UI, so corrupted data
+      // cannot crash the app on every start. Valid data passes through unchanged.
+      merge: (persistedState, currentState) => ({
+        ...currentState,
+        ...sanitizePersistedWorkoutState(persistedState),
+      }),
       partialize: (state) => ({
         schemaVersion: state.schemaVersion,
         activeSession: state.activeSession,

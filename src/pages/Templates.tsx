@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, FolderPlus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import AppDialog from '../components/AppDialog';
 import ExercisePicker from '../components/ExercisePicker';
 import { useWorkoutStore } from '../store';
 import { ExerciseDefinition, WorkoutPlan } from '../types';
@@ -109,6 +110,7 @@ export default function Plans() {
   const [editingName, setEditingName] = useState('');
   const [editingDescription, setEditingDescription] = useState('');
   const [highlightedPlanId, setHighlightedPlanId] = useState<string | null>(null);
+  const [planPendingDelete, setPlanPendingDelete] = useState<WorkoutPlan | null>(null);
   const editorPanelRef = useRef<HTMLElement | null>(null);
   const customPlanRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -459,7 +461,7 @@ export default function Plans() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteCustomPlan(plan.id)}
+                        onClick={() => setPlanPendingDelete(plan)}
                         className="rounded-xl bg-danger-soft px-4 py-3 text-sm font-semibold text-danger-text transition-colors hover:bg-danger-hover-bg"
                       >
                         Usuń
@@ -614,6 +616,27 @@ export default function Plans() {
           </div>
         </aside>
       </div>
+
+      <AppDialog
+        open={planPendingDelete !== null}
+        variant="danger"
+        confirmTone="danger"
+        title="Usunąć plan?"
+        description={
+          planPendingDelete
+            ? `Plan „${planPendingDelete.name}” zostanie usunięty. Historia sesji wykonanych z tym planem pozostanie nienaruszona.`
+            : undefined
+        }
+        confirmLabel="Usuń plan"
+        cancelLabel="Anuluj"
+        onConfirm={() => {
+          if (planPendingDelete) {
+            deleteCustomPlan(planPendingDelete.id);
+          }
+          setPlanPendingDelete(null);
+        }}
+        onClose={() => setPlanPendingDelete(null)}
+      />
     </div>
   );
 }

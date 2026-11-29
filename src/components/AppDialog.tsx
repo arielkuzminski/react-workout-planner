@@ -80,6 +80,9 @@ export default function AppDialog({
   const titleId = useId();
   const descriptionId = useId();
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  // For destructive actions start on "cancel", so a stray Enter cannot delete data.
+  const focusCancelFirst = confirmTone === 'danger' && showCancel;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
 
@@ -104,7 +107,7 @@ export default function AppDialog({
     const focusTimer = window.setTimeout(() => {
       const dialog = dialogRef.current;
       if (dialog && !dialog.contains(document.activeElement)) {
-        confirmButtonRef.current?.focus();
+        (focusCancelFirst ? cancelButtonRef.current : confirmButtonRef.current)?.focus();
       }
     }, 10);
 
@@ -115,7 +118,7 @@ export default function AppDialog({
       document.removeEventListener('keydown', handleKeyDown);
       window.clearTimeout(focusTimer);
     };
-  }, [open]);
+  }, [open, focusCancelFirst]);
 
   if (!open) {
     return null;
@@ -173,6 +176,7 @@ export default function AppDialog({
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             {showCancel ? (
               <button
+                ref={cancelButtonRef}
                 type="button"
                 onClick={onClose}
                 className="rounded-xl bg-surface-raised px-4 py-3 text-sm font-semibold text-text-primary transition-colors hover:bg-surface-inset focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-offset-2 focus-visible:outline-none"
