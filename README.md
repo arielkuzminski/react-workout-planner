@@ -16,7 +16,7 @@ Silka to local-first dziennik treningowy zbudowany w React + TypeScript. Aplikac
 
 ### Wymagania
 
-- Node.js 18+
+- Node.js 22.12+
 - npm
 
 ### Development
